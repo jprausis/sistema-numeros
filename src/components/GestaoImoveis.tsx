@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import styles from './gestaoImoveis.module.css';
-import { Download, Loader2, MapPin, Navigation, Plus, Search, Trash2, X } from 'lucide-react';
+import { Camera, Download, ImageOff, Loader2, MapPin, Navigation, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from '@/utils/toast';
 import { parseFotos, limparLinksImagens, temFotosReais, fotoDestaque } from '@/utils/fotos';
 import { statusLabel } from '@/utils/status';
@@ -844,7 +844,7 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
                                 </>
                             ) : isPainel && (
                                 <p className={styles.formNote}>
-                                    Neste imóvel você pode alterar só o número. Endereço, bairro e coordenadas podem ser corrigidos nos imóveis que você cadastrou; para os demais, peça a correção à coordenação.
+                                    Aqui você altera só o número. Endereço, bairro e coordenadas só nos imóveis que você cadastrou.
                                 </p>
                             )}
 
@@ -879,62 +879,55 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
                                 </div>
                             )}
 
-                            <section className={styles.unitsSection} aria-labelledby="unidades-title">
+                            <section className={styles.unitsSection} aria-labelledby="unidades-title" aria-describedby="unidades-dica">
                                 <div className={styles.unitsHead}>
-                                    <h4 id="unidades-title">Unidades (complementos){selectedImovel.complementos?.length > 0 ? ` · ${selectedImovel.complementos.length}` : ''}</h4>
-                                    <span className={styles.unitsBadge}>Grava na hora</span>
+                                    <h4 id="unidades-title">Unidades{selectedImovel.complementos?.length > 0 ? ` (${selectedImovel.complementos.length})` : ''}</h4>
+                                    <span id="unidades-dica" className={styles.unitsHint} title="Incluir, remover ou mudar uma unidade é gravado na hora e já aparece para os instaladores.">
+                                        Grava na hora, sem Salvar
+                                    </span>
                                 </div>
-                                <p className={styles.unitsNote}>
-                                    Incluir, remover ou mudar uma unidade é gravado imediatamente, sem o botão Salvar. A unidade incluída já aparece para os instaladores.
-                                </p>
 
-                                {selectedImovel.complementos?.length > 0 ? (
+                                {selectedImovel.complementos?.length > 0 && (isAdmin ? (
                                     <ul className={styles.unitList}>
                                         {ordenarUnidades(selectedImovel.complementos).map((c: any) => {
                                             const foto = parseFotos(c.fotos);
                                             const st = situacaoUnidade(c);
                                             return (
-                                                <li key={c.id} className={`${styles.unitRow} ${c.id === unidadeNova ? styles.unitRowNew : ''}`}>
-                                                    <span className={`${styles.unitChip} ${styles[st.tom]}`}>
+                                                <li key={c.id} className={styles.unitRow}>
+                                                    <span className={`${styles.unitChip} ${styles[st.tom]} ${c.id === unidadeNova ? styles.unitChipNew : ''}`}>
                                                         <strong>{c.numeroPredial}</strong>
                                                         <span>{st.texto}</span>
                                                     </span>
-                                                    {c.id === unidadeNova && <span className={styles.unitSaved}>Incluída agora</span>}
-
                                                     <div className={styles.unitActions}>
-                                                        {isAdmin && (
-                                                            <select
-                                                                className={styles.unitSelect}
-                                                                aria-label={`Status da unidade ${c.numeroPredial}`}
-                                                                value={c.status}
-                                                                disabled={salvandoComp}
-                                                                onChange={(e) => handleUpdateCompStatus(c, e.target.value)}
-                                                            >
-                                                                <option value="NAO_INICIADO">Não Iniciado</option>
-                                                                <option value="LIBERADO">Liberado</option>
-                                                                <option value="AUSENTE">Ausente</option>
-                                                                <option value="PENDENTE">Pendente</option>
-                                                                <option value="CONCLUIDO">Concluído</option>
-                                                            </select>
-                                                        )}
-                                                        {isAdmin && foto && (
+                                                        <select
+                                                            className={styles.unitSelect}
+                                                            aria-label={`Status da unidade ${c.numeroPredial}`}
+                                                            value={c.status}
+                                                            disabled={salvandoComp}
+                                                            onChange={(e) => handleUpdateCompStatus(c, e.target.value)}
+                                                        >
+                                                            <option value="NAO_INICIADO">Não Iniciado</option>
+                                                            <option value="LIBERADO">Liberado</option>
+                                                            <option value="AUSENTE">Ausente</option>
+                                                            <option value="PENDENTE">Pendente</option>
+                                                            <option value="CONCLUIDO">Concluído</option>
+                                                        </select>
+                                                        {foto && (
                                                             <a href={foto} target="_blank" rel="noopener noreferrer" className={styles.unitThumb} aria-label={`Abrir a foto da unidade ${c.numeroPredial}`}>
                                                                 <img src={foto} alt="" />
                                                             </a>
                                                         )}
-                                                        {isAdmin && (
-                                                            <button type="button" className={styles.unitBtn} disabled={salvandoComp} onClick={() => escolherFotoUnidade(c.id)} aria-label={`${foto ? 'Trocar' : 'Enviar'} foto da unidade ${c.numeroPredial}`}>
-                                                                {foto ? 'Trocar foto' : 'Enviar foto'}
-                                                            </button>
-                                                        )}
-                                                        {isAdmin && foto && (
-                                                            <button type="button" className={`${styles.unitBtn} ${styles.unitBtnDanger}`} disabled={salvandoComp} onClick={() => handleDeleteCompPhoto(c)} aria-label={`Excluir foto da unidade ${c.numeroPredial}`}>
-                                                                Excluir foto
+                                                        <button type="button" className={styles.unitIconBtn} disabled={salvandoComp} onClick={() => escolherFotoUnidade(c.id)} aria-label={`${foto ? 'Trocar' : 'Enviar'} foto da unidade ${c.numeroPredial}`} title={foto ? 'Trocar foto' : 'Enviar foto'}>
+                                                            <Camera size={16} />
+                                                        </button>
+                                                        {foto && (
+                                                            <button type="button" className={`${styles.unitIconBtn} ${styles.unitIconPhotoDel}`} disabled={salvandoComp} onClick={() => handleDeleteCompPhoto(c)} aria-label={`Excluir foto da unidade ${c.numeroPredial}`} title="Excluir foto">
+                                                                <ImageOff size={16} />
                                                             </button>
                                                         )}
                                                         {podeRemoverComp(c) && (
-                                                            <button type="button" className={`${styles.unitBtn} ${styles.unitBtnDanger}`} disabled={salvandoComp} onClick={() => handleRemoveComplemento(c)} aria-label={`Remover unidade ${c.numeroPredial}`}>
-                                                                Remover
+                                                            <button type="button" className={`${styles.unitIconBtn} ${styles.unitIconDanger}`} disabled={salvandoComp} onClick={() => handleRemoveComplemento(c)} aria-label={`Remover unidade ${c.numeroPredial}`} title="Remover unidade">
+                                                                <Trash2 size={16} />
                                                             </button>
                                                         )}
                                                     </div>
@@ -943,31 +936,44 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
                                         })}
                                     </ul>
                                 ) : (
-                                    <p className={styles.unitsEmpty}>Nenhuma unidade cadastrada neste imóvel.</p>
-                                )}
+                                    <ul className={styles.unitChips}>
+                                        {ordenarUnidades(selectedImovel.complementos).map((c: any) => {
+                                            const st = situacaoUnidade(c);
+                                            return (
+                                                <li key={c.id} className={`${styles.unitChip} ${styles[st.tom]} ${c.id === unidadeNova ? styles.unitChipNew : ''}`}>
+                                                    <strong>{c.numeroPredial}</strong>
+                                                    <span>{st.texto}</span>
+                                                    {podeRemoverComp(c) && (
+                                                        <button type="button" className={styles.chipRemove} disabled={salvandoComp} onClick={() => handleRemoveComplemento(c)} aria-label={`Remover unidade ${c.numeroPredial}`} title="Remover unidade">
+                                                            <X size={14} />
+                                                        </button>
+                                                    )}
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                ))}
 
                                 <input ref={fotoUnidadeRef} type="file" accept="image/*" hidden tabIndex={-1} onChange={(e) => fotoUnidadeAlvo && handleUploadCompPhoto(fotoUnidadeAlvo, e)} />
 
-                                <div className={styles.unitAdd}>
-                                    <label htmlFor="novo-complemento">Incluir unidade</label>
-                                    <div className={styles.unitAddRow}>
-                                        <input
-                                            id="novo-complemento"
-                                            type="text"
-                                            className={styles.formInput}
-                                            value={novoComplemento}
-                                            maxLength={30}
-                                            placeholder="Ex.: CS1, AP 101, Fundos"
-                                            onChange={e => setNovoComplemento(e.target.value)}
-                                            onKeyDown={e => {
-                                                // Enter inclui a unidade em vez de salvar o imóvel
-                                                if (e.key === 'Enter') { e.preventDefault(); handleAddComplemento(); }
-                                            }}
-                                        />
-                                        <button type="button" onClick={handleAddComplemento} className={styles.secondaryBtn} disabled={salvandoComp || !novoComplemento.trim()}>
-                                            {salvandoComp ? <Loader2 size={16} className="spin" /> : <Plus size={16} />} Incluir
-                                        </button>
-                                    </div>
+                                <div className={styles.unitAddRow}>
+                                    <input
+                                        id="novo-complemento"
+                                        type="text"
+                                        className={styles.formInput}
+                                        value={novoComplemento}
+                                        maxLength={30}
+                                        aria-label="Nova unidade"
+                                        placeholder="Nova unidade (ex.: AP 101)"
+                                        onChange={e => setNovoComplemento(e.target.value)}
+                                        onKeyDown={e => {
+                                            // Enter inclui a unidade em vez de salvar o imóvel
+                                            if (e.key === 'Enter') { e.preventDefault(); handleAddComplemento(); }
+                                        }}
+                                    />
+                                    <button type="button" onClick={handleAddComplemento} className={styles.secondaryBtn} disabled={salvandoComp || !novoComplemento.trim()}>
+                                        {salvandoComp ? <Loader2 size={16} className="spin" /> : <Plus size={16} />} Incluir
+                                    </button>
                                 </div>
                             </section>
 
