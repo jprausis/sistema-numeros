@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import styles from './gestaoImoveis.module.css';
 import { Download, Loader2, MapPin, Navigation, Plus, Search, Trash2, X } from 'lucide-react';
@@ -28,6 +28,18 @@ interface Props {
     /** "prefeitura": tela de consulta do Painel Prefeitura (título e textos próprios). */
     modo?: 'admin' | 'prefeitura';
 }
+
+// Ordem natural das unidades: "AP 2" antes de "AP 10"
+const ordenarUnidades = (lista: any[]) =>
+    [...lista].sort((a, b) => String(a.numeroPredial).localeCompare(String(b.numeroPredial), 'pt-BR', { numeric: true, sensitivity: 'base' }));
+
+// Situação da unidade escrita e com tom próprio (a cor nunca é o único sinal)
+const situacaoUnidade = (c: any): { texto: string; tom: 'tomFeito' | 'tomLiberado' | 'tomAtencao' | 'tomNeutro' } => {
+    if (c.status === 'CONCLUIDO') return { texto: 'Concluído', tom: 'tomFeito' };
+    if (c.status === 'PENDENTE' || c.status === 'AUSENTE') return { texto: statusLabel(c.status), tom: 'tomAtencao' };
+    if (c.liberadoInstalacao || c.status === 'LIBERADO') return { texto: 'Liberado', tom: 'tomLiberado' };
+    return { texto: statusLabel(c.status), tom: 'tomNeutro' };
+};
 
 // Perfis que podem cadastrar imóvel (mesma regra do botão "Novo imóvel")
 const PODE_CADASTRAR = ['ADMIN', 'OPERATOR', 'PREFEITURA', 'PAINEL_PREFEITURA'];
@@ -70,6 +82,8 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
     const [meusComplementos, setMeusComplementos] = useState<Set<string>>(new Set());
     const [novoComplemento, setNovoComplemento] = useState('');
     const [salvandoComp, setSalvandoComp] = useState(false);
+    // Última unidade incluída: fica destacada para confirmar que entrou
+    const [unidadeNova, setUnidadeNova] = useState<string | null>(null);
 
     async function fetchImoveis() {
         try {
@@ -127,7 +141,22 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
         fetchImoveis();
     }, []);
 
-    const editDialogRef = useDialog(editMode && !!selectedImovel, () => { if (!saving) setEditMode(false); });
+    // Campos que só gravam no "Salvar imóvel": base para avisar antes de descartar
+    const camposEdicao = (i: any) => JSON.stringify([i?.numeroAInstalar ?? '', i?.endereco ?? '', i?.bairroId ?? '', String(i?.x ?? ''), String(i?.y ?? ''), i?.status ?? '', i?.obsPendente ?? '']);
+    const [edicaoOriginal, setEdicaoOriginal] = useState<string | null>(null);
+    useEffect(() => {
+        setEdicaoOriginal(editMode && selectedImovel ? camposEdicao(selectedImovel) : null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editMode, selectedImovel?.inscimob]);
+    const temAlteracoes = editMode && !!selectedImovel && edicaoOriginal !== null && camposEdicao(selectedImovel) !== edicaoOriginal;
+
+    const fecharEdicao = () => {
+        if (saving) return;
+        if (temAlteracoes && !window.confirm("Descartar as alterações do imóvel que ainda não foram salvas? (Unidades incluídas ou removidas já estão gravadas.)")) return;
+        setEditMode(false);
+    };
+
+    const editDialogRef = useDialog(editMode && !!selectedImovel, fecharEdicao);
     const createDialogRef = useDialog(isCreating, () => setIsCreating(false));
 
     const verInstaladores = mostrarInstaladores && (role === 'ADMIN' || role === 'OPERATOR');
@@ -174,103 +203,72 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
         }
     };
 
-    const handleDeleteCompPhoto = async (compId: string) => {
-        if (!selectedImovel || !window.confirm("Tem certeza que deseja excluir a foto deste complemento?")) return;
-
+    // Grava uma alteração de unidade na hora e reflete no imóvel aberto e na lista
+    const atualizarUnidade = async (compId: string, dados: Record<string, any>, local: Record<string, any>, erro: string) => {
+        if (!selectedImovel) return false;
+        const inscimob = selectedImovel.inscimob;
+        setSalvandoComp(true);
         try {
             const res = await fetch('/api/instalador/complemento/atualizar', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: compId, fotos: null })
+                body: JSON.stringify({ id: compId, ...dados })
             });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || erro);
+            aplicarComplementos(inscimob, (selectedImovel.complementos || []).map((c: any) => c.id === compId ? { ...c, ...local } : c));
+            return true;
+        } catch (e: any) {
+            toast.error(e.message || erro);
+            return false;
+        } finally {
+            setSalvandoComp(false);
+        }
+    };
 
-            if (res.ok) {
-                const updatedComps = selectedImovel.complementos.map((c: any) => {
-                    if (c.id === compId) {
-                        return { ...c, fotos: null };
-                    }
-                    return c;
-                });
-                setSelectedImovel({ ...selectedImovel, complementos: updatedComps });
-                recarregarImovel(selectedImovel.inscimob);
-            } else {
-                toast.error("Erro ao excluir foto do complemento.");
-            }
-        } catch (e) {
-            toast.error("Erro ao excluir foto do complemento.");
+    const handleDeleteCompPhoto = async (c: any) => {
+        if (!window.confirm(`Excluir a foto da unidade ${c.numeroPredial}? A exclusão é gravada na hora.`)) return;
+        if (await atualizarUnidade(c.id, { fotos: null }, { fotos: null }, "Não foi possível excluir a foto. Tente de novo.")) {
+            toast.success(`Foto da unidade ${c.numeroPredial} excluída.`);
         }
     };
 
     const handleUploadCompPhoto = async (compId: string, e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
+        e.target.value = '';
         if (!file || !selectedImovel) return;
-
-        // Mesma compressão das outras telas (a foto da câmera pode ter vários MB)
-        const foto = await compressImage(file).catch(() => file);
-        const formData = new FormData();
-        formData.append('file', foto, 'foto.jpg');
-        formData.append('folder', selectedImovel.bairro?.nome || 'geral');
-
+        setSalvandoComp(true);
         try {
-            const uploadRes = await fetch('/api/upload', {
-                method: 'POST',
-                body: formData
-            });
-
-            if (!uploadRes.ok) throw new Error("Falha no upload");
-            toast.info("Foto enviada, salvando...");
-
-            const uploadData = await uploadRes.json();
-            const photoUrl = uploadData.url;
-
-            const res = await fetch('/api/instalador/complemento/atualizar', {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: compId, fotos: [photoUrl] })
-            });
-
-            if (res.ok) {
-                const updatedComps = selectedImovel.complementos.map((c: any) => {
-                    if (c.id === compId) {
-                        return { ...c, fotos: JSON.stringify([photoUrl]) };
-                    }
-                    return c;
-                });
-                setSelectedImovel({ ...selectedImovel, complementos: updatedComps });
-                recarregarImovel(selectedImovel.inscimob);
-            } else {
-                toast.error("Erro ao enviar foto do complemento.");
+            // Mesma compressão das outras telas (a foto da câmera pode ter vários MB)
+            const foto = await compressImage(file).catch(() => file);
+            const formData = new FormData();
+            formData.append('file', foto, 'foto.jpg');
+            formData.append('folder', selectedImovel.bairro?.nome || 'geral');
+            const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData });
+            if (!uploadRes.ok) throw new Error();
+            const { url } = await uploadRes.json();
+            if (await atualizarUnidade(compId, { fotos: [url] }, { fotos: JSON.stringify([url]) }, "A foto subiu, mas não foi gravada na unidade. Tente de novo.")) {
+                toast.success("Foto da unidade salva.");
             }
-        } catch (err) {
-            toast.error("Erro ao enviar foto do complemento.");
+        } catch {
+            toast.error("Não foi possível enviar a foto. Verifique a conexão e tente de novo.");
+        } finally {
+            setSalvandoComp(false);
         }
     };
 
-    const handleUpdateCompStatus = async (compId: string, newStatus: string) => {
-        if (!selectedImovel) return;
-
-        try {
-            const res = await fetch('/api/instalador/complemento/atualizar', {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: compId, status: newStatus })
-            });
-
-            if (res.ok) {
-                const updatedComps = selectedImovel.complementos.map((c: any) => {
-                    if (c.id === compId) {
-                        return { ...c, status: newStatus };
-                    }
-                    return c;
-                });
-                setSelectedImovel({ ...selectedImovel, complementos: updatedComps });
-                recarregarImovel(selectedImovel.inscimob);
-            } else {
-                toast.error("Erro ao atualizar status do complemento.");
-            }
-        } catch (e) {
-            toast.error("Erro ao atualizar status do complemento.");
+    const handleUpdateCompStatus = async (c: any, novoStatus: string) => {
+        if (await atualizarUnidade(c.id, { status: novoStatus }, { status: novoStatus }, "Não foi possível mudar o status da unidade.")) {
+            toast.success(`Unidade ${c.numeroPredial}: ${statusLabel(novoStatus)}.`);
         }
+    };
+
+    // Botões "Enviar/Trocar foto" abrem um único seletor de arquivo para a unidade escolhida
+    const fotoUnidadeRef = useRef<HTMLInputElement>(null);
+    const [fotoUnidadeAlvo, setFotoUnidadeAlvo] = useState<string | null>(null);
+    const escolherFotoUnidade = (compId: string) => {
+        setFotoUnidadeAlvo(compId);
+        fotoUnidadeRef.current?.click();
     };
 
     const handleUpdate = async (e: React.FormEvent) => {
@@ -320,7 +318,7 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
     };
 
     // Campo de novo complemento começa vazio a cada imóvel aberto
-    useEffect(() => { setNovoComplemento(''); }, [selectedImovel?.inscimob]);
+    useEffect(() => { setNovoComplemento(''); setUnidadeNova(null); }, [selectedImovel?.inscimob]);
 
     const handleAddComplemento = async () => {
         if (!selectedImovel) return;
@@ -338,12 +336,12 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || "Erro ao incluir complemento.");
-            const lista = [...(selectedImovel.complementos || []), data.complemento]
-                .sort((a: any, b: any) => String(a.unidade).localeCompare(String(b.unidade)));
+            const lista = [...(selectedImovel.complementos || []), data.complemento];
             aplicarComplementos(selectedImovel.inscimob, lista);
             setMeusComplementos(prev => new Set(prev).add(data.complemento.id));
             setNovoComplemento('');
-            toast.success(`Complemento ${numeroPredial} incluído.`);
+            setUnidadeNova(data.complemento.id);
+            toast.success(`Unidade ${numeroPredial} incluída e já disponível para os instaladores.`);
         } catch (e: any) {
             toast.error(e.message || "Erro ao incluir complemento.");
         } finally {
@@ -744,40 +742,35 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
             )}
 
             {editMode && selectedImovel && (
-                <div className={styles.modalOverlay} onClick={() => !saving && setEditMode(false)}>
+                <div className={styles.modalOverlay} onClick={fecharEdicao}>
                     <div ref={editDialogRef} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="edit-imovel-title" onClick={e => e.stopPropagation()}>
                         <div className={styles.modalHead}>
                             <div>
-                                <h3 id="edit-imovel-title">Editar imóvel Nº {selectedImovel.numeroAInstalar}</h3>
+                                <h3 id="edit-imovel-title">Editar imóvel{selectedImovel.numeroAInstalar ? ` Nº ${selectedImovel.numeroAInstalar}` : ''}</h3>
                                 <p>Inscrição {selectedImovel.inscimob} • {selectedImovel.bairro?.nome}</p>
                             </div>
-                            <button type="button" className={styles.modalClose} onClick={() => setEditMode(false)} aria-label="Fechar"><X size={18} /></button>
+                            <button type="button" className={styles.modalClose} onClick={fecharEdicao} aria-label="Fechar"><X size={18} /></button>
                         </div>
 
                         <form onSubmit={handleUpdate} className={styles.form}>
                             {selectedImovel.fotos && (
                                 <div className={styles.modalPhotoArea}>
                                     <div className={styles.photoHeader}>
-                                        <label>Foto da Instalação:</label>
+                                        <span className={styles.groupTitle}>Foto da instalação</span>
                                         {isAdmin && (
-                                            <button
-                                                type="button"
-                                                className={styles.deletePhotoBtn}
-                                                onClick={handleDeletePhoto}
-                                            >
-                                                <Trash2 size={16} style={{ marginRight: '6px' }} />
-                                                Excluir Foto
+                                            <button type="button" className={styles.deletePhotoBtn} onClick={handleDeletePhoto} title="A exclusão é gravada na hora">
+                                                <Trash2 size={16} /> Excluir foto
                                             </button>
                                         )}
                                     </div>
-                                    <a href={parseFotos(selectedImovel.fotos) || ''} target="_blank" rel="noopener noreferrer">
+                                    <a href={parseFotos(selectedImovel.fotos) || ''} target="_blank" rel="noopener noreferrer" aria-label="Abrir a foto da instalação em tamanho real">
                                         <img src={parseFotos(selectedImovel.fotos) || ''} alt="Foto da instalação" className={styles.modalImg} />
                                     </a>
                                 </div>
                             )}
 
                             <div className={styles.formGroup}>
-                                <label htmlFor="edit-numero">Número do Imóvel</label>
+                                <label htmlFor="edit-numero">Número do imóvel</label>
                                 <input
                                     id="edit-numero"
                                     type="text"
@@ -821,20 +814,20 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
                                     </div>
 
                                     <div className={styles.formGroup}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '8px' }}>
-                                            <label style={{ margin: 0 }}>Coordenadas (Eixos X e Y)</label>
-                                            <button type="button" onClick={handleGetLocationEdit} className={styles.geoButton}>
+                                        <div className={styles.coordHead}>
+                                            <span className={styles.groupTitle} id="edit-coord-title">Coordenadas</span>
+                                            <button type="button" onClick={handleGetLocationEdit} className={styles.geoButton} title="Use só se estiver em frente ao imóvel">
                                                 <Navigation size={14} /> Usar minha localização (GPS)
                                             </button>
                                         </div>
-                                        <div style={{ display: 'flex', gap: '1rem' }}>
+                                        <div className={styles.coordInputs} role="group" aria-labelledby="edit-coord-title">
                                             <input
                                                 type="number"
                                                 step="any"
                                                 className={styles.formInput}
                                                 value={selectedImovel.x ?? ''}
                                                 onChange={e => setSelectedImovel({ ...selectedImovel, x: e.target.value })}
-                                                aria-label="Latitude ou coordenada X"
+                                                aria-label="Coordenada X (latitude)"
                                                 required
                                             />
                                             <input
@@ -843,195 +836,154 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
                                                 className={styles.formInput}
                                                 value={selectedImovel.y ?? ''}
                                                 onChange={e => setSelectedImovel({ ...selectedImovel, y: e.target.value })}
-                                                aria-label="Longitude ou coordenada Y"
+                                                aria-label="Coordenada Y (longitude)"
                                                 required
                                             />
                                         </div>
                                     </div>
                                 </>
                             ) : isPainel && (
-                                <p style={{ fontSize: '0.85rem', color: '#64748b', margin: 0 }}>
-                                    Neste imóvel você pode alterar só o número. Endereço, bairro e coordenadas podem ser corrigidos nos imóveis que você cadastrou.
+                                <p className={styles.formNote}>
+                                    Neste imóvel você pode alterar só o número. Endereço, bairro e coordenadas podem ser corrigidos nos imóveis que você cadastrou; para os demais, peça a correção à coordenação.
                                 </p>
                             )}
 
                             {isAdmin && (
-                            <div className={styles.formGroup}>
-                                <label htmlFor="edit-status">Status</label>
-                                <select
-                                    id="edit-status"
-                                    value={selectedImovel.status}
-                                    onChange={e => setSelectedImovel({ ...selectedImovel, status: e.target.value })}
-                                >
-                                    <option value="NAO_INICIADO">Não Iniciado</option>
-                                    <option value="LIBERADO">Liberado</option>
-                                    <option value="AUSENTE">Ausente</option>
-                                    <option value="PENDENTE">Pendente</option>
-                                    <option value="AGENDADO">Agendado</option>
-                                    <option value="CONCLUIDO">Concluído</option>
-                                </select>
-                            </div>
-                            )}
-
-                            {isAdmin && selectedImovel.complementos?.length > 0 && (
-                                <div className={styles.modalComplementSection}>
-                                    <label>Complementos ({selectedImovel.complementos.length})</label>
-                                    <div className={styles.compactCompList}>
-                                        {selectedImovel.complementos.map((c: any) => {
-                                            let statusClass = styles.compBlocked;
-                                            if (c.status === 'CONCLUIDO') statusClass = styles.compDone;
-                                            else if (c.liberadoInstalacao) statusClass = styles.compReleased;
-
-                                            const foto = parseFotos(c.fotos);
-
-                                            return (
-                                                <div key={c.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px', padding: '8px', border: '1px solid #e2e8f0', borderRadius: '8px', backgroundColor: 'white', minWidth: '120px' }}>
-                                                    <div className={`${styles.compIndicator} ${statusClass}`} title={`${c.numeroPredial} - ${c.status}`} style={{ margin: 0 }}>
-                                                        {c.numeroPredial}
-                                                    </div>
-                                                    <select
-                                                        aria-label={`Status da unidade ${c.numeroPredial}`}
-                                                        value={c.status}
-                                                        onChange={(e) => handleUpdateCompStatus(c.id, e.target.value)}
-                                                        style={{ padding: '2px 4px', fontSize: '10px', borderRadius: '4px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', width: '100%', cursor: 'pointer', fontWeight: '600' }}
-                                                    >
-                                                        <option value="NAO_INICIADO">Não Iniciado</option>
-                                                        <option value="LIBERADO">Liberado</option>
-                                                        <option value="AUSENTE">Ausente</option>
-                                                        <option value="PENDENTE">Pendente</option>
-                                                        <option value="CONCLUIDO">Concluído</option>
-                                                    </select>
-                                                    {podeRemoverComp(c) && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleRemoveComplemento(c)}
-                                                            disabled={salvandoComp}
-                                                            style={{ padding: '2px 6px', fontSize: '9px', backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                                                        >
-                                                            Remover unidade
-                                                        </button>
-                                                    )}
-                                                    {foto ? (
-                                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                                                            <img src={foto} onClick={() => window.open(foto, '_blank')} style={{ width: '45px', height: '45px', objectFit: 'cover', borderRadius: '4px', cursor: 'zoom-in', border: '1px solid #cbd5e1' }} title="Clique para ver tamanho real" alt="foto comp" />
-                                                            <div style={{ display: 'flex', gap: '3px' }}>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleDeleteCompPhoto(c.id)}
-                                                                    style={{ padding: '2px 4px', fontSize: '9px', backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                                                                    title="Excluir Foto"
-                                                                >
-                                                                    Excluir
-                                                                </button>
-                                                                <label
-                                                                    style={{ padding: '2px 4px', fontSize: '9px', backgroundColor: '#dbeafe', color: '#1e40af', border: '1px solid #bfdbfe', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', display: 'inline-block' }}
-                                                                    title="Alterar Foto"
-                                                                >
-                                                                    Alterar
-                                                                    <input type="file" accept="image/*" onChange={(e) => handleUploadCompPhoto(c.id, e)} style={{ display: 'none' }} />
-                                                                </label>
-                                                            </div>
-                                                        </div>
-                                                    ) : (
-                                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                                                            <span style={{ fontSize: '0.7rem', color: '#64748b', fontStyle: 'italic' }}>Sem foto</span>
-                                                            <label
-                                                                style={{ padding: '2px 8px', fontSize: '9px', backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', display: 'inline-block' }}
-                                                                title="Enviar Foto"
-                                                            >
-                                                                Enviar
-                                                                <input type="file" accept="image/*" onChange={(e) => handleUploadCompPhoto(c.id, e)} style={{ display: 'none' }} />
-                                                            </label>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                                <div className={styles.formGroup}>
+                                    <label htmlFor="edit-status">Status</label>
+                                    <select
+                                        id="edit-status"
+                                        className={styles.formSelect}
+                                        value={selectedImovel.status}
+                                        onChange={e => setSelectedImovel({ ...selectedImovel, status: e.target.value })}
+                                    >
+                                        <option value="NAO_INICIADO">Não Iniciado</option>
+                                        <option value="LIBERADO">Liberado</option>
+                                        <option value="AUSENTE">Ausente</option>
+                                        <option value="PENDENTE">Pendente</option>
+                                        <option value="AGENDADO">Agendado</option>
+                                        <option value="CONCLUIDO">Concluído</option>
+                                    </select>
                                 </div>
                             )}
-
-                            {!isAdmin && selectedImovel.complementos?.length > 0 && (
-                                <div className={styles.modalComplementSection}>
-                                    <label>Complementos ({selectedImovel.complementos.length})</label>
-                                    <div className={styles.compactCompList}>
-                                        {selectedImovel.complementos.map((c: any) => {
-                                            let statusClass = styles.compBlocked;
-                                            if (c.status === 'CONCLUIDO') statusClass = styles.compDone;
-                                            else if (c.liberadoInstalacao) statusClass = styles.compReleased;
-                                            return (
-                                                <div key={c.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                                                    <div className={`${styles.compIndicator} ${statusClass}`} title={`${c.numeroPredial} - ${statusLabel(c.status)}`} style={{ margin: 0 }}>
-                                                        {c.numeroPredial}
-                                                    </div>
-                                                    {podeRemoverComp(c) && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleRemoveComplemento(c)}
-                                                            disabled={salvandoComp}
-                                                            aria-label={`Remover complemento ${c.numeroPredial}`}
-                                                            style={{ padding: '2px 6px', fontSize: '10px', backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}
-                                                        >
-                                                            Remover
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className={styles.formGroup}>
-                                <label htmlFor="novo-complemento">Incluir complemento</label>
-                                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                    <input
-                                        id="novo-complemento"
-                                        type="text"
-                                        className={styles.formInput}
-                                        value={novoComplemento}
-                                        maxLength={30}
-                                        placeholder="Ex.: CS1, AP 101, Fundos"
-                                        onChange={e => setNovoComplemento(e.target.value)}
-                                        onKeyDown={e => {
-                                            // Enter inclui o complemento em vez de salvar o imóvel
-                                            if (e.key === 'Enter') { e.preventDefault(); handleAddComplemento(); }
-                                        }}
-                                    />
-                                    <button type="button" onClick={handleAddComplemento} className={styles.saveBtn} disabled={salvandoComp || !novoComplemento.trim()} style={{ whiteSpace: 'nowrap' }}>
-                                        {salvandoComp ? <Loader2 size={16} className="spin" /> : <Plus size={16} />} Incluir
-                                    </button>
-                                </div>
-                                <small style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                                    A unidade é incluída na hora, como não iniciada, e aparece para os instaladores.
-                                </small>
-                            </div>
 
                             {isAdmin && (
-                            <div className={styles.formGroup}>
-                                <label htmlFor="edit-obs">Observações</label>
-                                <textarea
-                                    id="edit-obs"
-                                    value={selectedImovel.obsPendente || ''}
-                                    placeholder="Ex: Portão trancado, número incorreto..."
-                                    onChange={e => setSelectedImovel({ ...selectedImovel, obsPendente: e.target.value })}
-                                />
-                            </div>
+                                <div className={styles.formGroup}>
+                                    <label htmlFor="edit-obs">Observações</label>
+                                    <textarea
+                                        id="edit-obs"
+                                        value={selectedImovel.obsPendente || ''}
+                                        placeholder="Ex: Portão trancado, número incorreto..."
+                                        onChange={e => setSelectedImovel({ ...selectedImovel, obsPendente: e.target.value })}
+                                    />
+                                </div>
                             )}
 
-                            <p style={{ fontSize: '0.8rem', color: '#64748b', margin: 0 }}>
+                            <section className={styles.unitsSection} aria-labelledby="unidades-title">
+                                <div className={styles.unitsHead}>
+                                    <h4 id="unidades-title">Unidades (complementos){selectedImovel.complementos?.length > 0 ? ` · ${selectedImovel.complementos.length}` : ''}</h4>
+                                    <span className={styles.unitsBadge}>Grava na hora</span>
+                                </div>
+                                <p className={styles.unitsNote}>
+                                    Incluir, remover ou mudar uma unidade é gravado imediatamente, sem o botão Salvar. A unidade incluída já aparece para os instaladores.
+                                </p>
+
+                                {selectedImovel.complementos?.length > 0 ? (
+                                    <ul className={styles.unitList}>
+                                        {ordenarUnidades(selectedImovel.complementos).map((c: any) => {
+                                            const foto = parseFotos(c.fotos);
+                                            const st = situacaoUnidade(c);
+                                            return (
+                                                <li key={c.id} className={`${styles.unitRow} ${c.id === unidadeNova ? styles.unitRowNew : ''}`}>
+                                                    <span className={`${styles.unitChip} ${styles[st.tom]}`}>
+                                                        <strong>{c.numeroPredial}</strong>
+                                                        <span>{st.texto}</span>
+                                                    </span>
+                                                    {c.id === unidadeNova && <span className={styles.unitSaved}>Incluída agora</span>}
+
+                                                    <div className={styles.unitActions}>
+                                                        {isAdmin && (
+                                                            <select
+                                                                className={styles.unitSelect}
+                                                                aria-label={`Status da unidade ${c.numeroPredial}`}
+                                                                value={c.status}
+                                                                disabled={salvandoComp}
+                                                                onChange={(e) => handleUpdateCompStatus(c, e.target.value)}
+                                                            >
+                                                                <option value="NAO_INICIADO">Não Iniciado</option>
+                                                                <option value="LIBERADO">Liberado</option>
+                                                                <option value="AUSENTE">Ausente</option>
+                                                                <option value="PENDENTE">Pendente</option>
+                                                                <option value="CONCLUIDO">Concluído</option>
+                                                            </select>
+                                                        )}
+                                                        {isAdmin && foto && (
+                                                            <a href={foto} target="_blank" rel="noopener noreferrer" className={styles.unitThumb} aria-label={`Abrir a foto da unidade ${c.numeroPredial}`}>
+                                                                <img src={foto} alt="" />
+                                                            </a>
+                                                        )}
+                                                        {isAdmin && (
+                                                            <button type="button" className={styles.unitBtn} disabled={salvandoComp} onClick={() => escolherFotoUnidade(c.id)} aria-label={`${foto ? 'Trocar' : 'Enviar'} foto da unidade ${c.numeroPredial}`}>
+                                                                {foto ? 'Trocar foto' : 'Enviar foto'}
+                                                            </button>
+                                                        )}
+                                                        {isAdmin && foto && (
+                                                            <button type="button" className={`${styles.unitBtn} ${styles.unitBtnDanger}`} disabled={salvandoComp} onClick={() => handleDeleteCompPhoto(c)} aria-label={`Excluir foto da unidade ${c.numeroPredial}`}>
+                                                                Excluir foto
+                                                            </button>
+                                                        )}
+                                                        {podeRemoverComp(c) && (
+                                                            <button type="button" className={`${styles.unitBtn} ${styles.unitBtnDanger}`} disabled={salvandoComp} onClick={() => handleRemoveComplemento(c)} aria-label={`Remover unidade ${c.numeroPredial}`}>
+                                                                Remover
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                ) : (
+                                    <p className={styles.unitsEmpty}>Nenhuma unidade cadastrada neste imóvel.</p>
+                                )}
+
+                                <input ref={fotoUnidadeRef} type="file" accept="image/*" hidden tabIndex={-1} onChange={(e) => fotoUnidadeAlvo && handleUploadCompPhoto(fotoUnidadeAlvo, e)} />
+
+                                <div className={styles.unitAdd}>
+                                    <label htmlFor="novo-complemento">Incluir unidade</label>
+                                    <div className={styles.unitAddRow}>
+                                        <input
+                                            id="novo-complemento"
+                                            type="text"
+                                            className={styles.formInput}
+                                            value={novoComplemento}
+                                            maxLength={30}
+                                            placeholder="Ex.: CS1, AP 101, Fundos"
+                                            onChange={e => setNovoComplemento(e.target.value)}
+                                            onKeyDown={e => {
+                                                // Enter inclui a unidade em vez de salvar o imóvel
+                                                if (e.key === 'Enter') { e.preventDefault(); handleAddComplemento(); }
+                                            }}
+                                        />
+                                        <button type="button" onClick={handleAddComplemento} className={styles.secondaryBtn} disabled={salvandoComp || !novoComplemento.trim()}>
+                                            {salvandoComp ? <Loader2 size={16} className="spin" /> : <Plus size={16} />} Incluir
+                                        </button>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <p className={styles.formNote}>
                                 Toda alteração fica registrada na auditoria com seu usuário, data e hora.
                             </p>
 
                             <div className={styles.modalActions}>
                                 {podeExcluir(selectedImovel) && (
-                                    <button type="button" onClick={handleDeleteImovel} className={styles.deletePhotoBtn} disabled={saving} style={{ marginRight: 'auto' }}>
-                                        <Trash2 size={16} style={{ marginRight: '6px' }} /> Excluir imóvel
+                                    <button type="button" onClick={handleDeleteImovel} className={`${styles.deletePhotoBtn} ${styles.deleteImovelBtn}`} disabled={saving}>
+                                        <Trash2 size={16} /> Excluir imóvel
                                     </button>
                                 )}
-                                <button type="button" onClick={() => setEditMode(false)} className={styles.cancelBtn} disabled={saving}>Cancelar</button>
-                                <button type="submit" className={styles.saveBtn} disabled={saving}>
-                                    {saving && <Loader2 size={16} className="spin" />} Salvar
+                                <button type="button" onClick={fecharEdicao} className={styles.cancelBtn} disabled={saving}>Cancelar</button>
+                                <button type="submit" className={styles.saveBtn} disabled={saving || salvandoComp}>
+                                    {saving && <Loader2 size={16} className="spin" />} Salvar imóvel
                                 </button>
                             </div>
                         </form>

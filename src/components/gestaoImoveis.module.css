@@ -370,14 +370,22 @@
 }
 
 .deletePhotoBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
     background: #fee2e2;
     color: #991b1b;
     border: 1px solid #fecaca;
-    padding: 0.3rem 0.6rem;
-    border-radius: 6px;
+    padding: 0.3rem 0.7rem;
+    border-radius: 8px;
     font-size: 0.8rem;
     font-weight: 600;
     cursor: pointer;
+}
+
+.deleteImovelBtn {
+    margin-right: auto;
 }
 
 .deletePhotoBtn:hover {
@@ -424,6 +432,10 @@
 
 .saveBtn {
     flex: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     background: var(--primary);
     color: white;
     padding: 0.8rem;
@@ -431,6 +443,14 @@
     font-weight: 700;
     border: none;
     cursor: pointer;
+}
+
+.saveBtn:disabled,
+.cancelBtn:disabled,
+.secondaryBtn:disabled,
+.unitBtn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .cancelBtn {
@@ -441,49 +461,6 @@
     font-weight: 600;
     border: none;
     cursor: pointer;
-}
-
-.modalComplementSection {
-    margin-bottom: 1rem;
-}
-
-.modalComplementSection label {
-    display: block;
-    font-weight: 700;
-    margin-bottom: 0.5rem;
-    color: var(--secondary);
-}
-
-.compactCompList {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.41rem;
-    max-height: 250px;
-    overflow-y: auto;
-    padding: 0.6rem;
-    background: #f8fafc;
-    border-radius: 12px;
-    border: 1px solid #e2e8f0;
-}
-
-.compIndicator {
-    font-size: 0.65rem;
-    font-weight: 900;
-    padding: 0.2rem 0.6rem;
-    border-radius: 100px;
-    color: white;
-}
-
-.compDone {
-    background: #22c55e;
-}
-
-.compReleased {
-    background: #3b82f6;
-}
-
-.compBlocked {
-    background: #ef4444;
 }
 
 /* Estilos para o Cadastro de Imóvel */
@@ -519,31 +496,261 @@
 }
 
 .geoButton {
-    background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
-    color: white;
-    padding: 0.6rem 1rem;
+    background: white;
+    color: #1e40af;
+    min-height: 32px;
+    padding: 0.4rem 0.8rem;
     border-radius: 8px;
-    font-weight: 700;
+    font-weight: 600;
     font-size: 0.8rem;
-    border: none;
+    border: 1px solid #bfdbfe;
     cursor: pointer;
     display: flex;
     align-items: center;
     gap: 6px;
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
-    transition: all 0.2s ease;
+    transition: background 0.15s ease;
 }
 
 .geoButton:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.3);
+    background: #eff6ff;
 }
 
-.geoButton:active {
-    transform: translateY(0);
+/* ---- Modal Editar imóvel ---- */
+.formNote {
+    font-size: 0.85rem;
+    color: #475569;
+    margin: 0;
+}
+
+.groupTitle {
+    display: block;
+    font-weight: 700;
+    color: var(--secondary);
+}
+
+.coordHead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 0.5rem;
+}
+
+.coordInputs {
+    display: flex;
+    gap: 1rem;
+}
+
+.secondaryBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    min-height: 44px;
+    padding: 0 1rem;
+    border-radius: 10px;
+    border: 1.5px solid var(--primary);
+    background: white;
+    color: var(--primary);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.secondaryBtn:hover:not(:disabled) {
+    background: #f0fdf4;
+}
+
+.unitsSection {
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    border-radius: 14px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.unitsHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.unitsHead h4 {
+    margin: 0;
+    font-size: 1rem;
+    color: #0f172a;
+}
+
+.unitsBadge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #92400e;
+    background: #fef3c7;
+    border-radius: 100px;
+    padding: 0.2rem 0.6rem;
+    white-space: nowrap;
+}
+
+.unitsNote {
+    margin: 0;
+    font-size: 0.85rem;
+    color: #475569;
+    line-height: 1.45;
+}
+
+.unitsEmpty {
+    margin: 0;
+    font-size: 0.85rem;
+    color: #64748b;
+    font-style: italic;
+}
+
+.unitList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.unitRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 0.45rem 0.6rem;
+    transition: border-color 0.6s ease, background 0.6s ease;
+}
+
+.unitRowNew {
+    border-color: #86efac;
+    background: #f0fdf4;
+}
+
+.unitChip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    border-radius: 100px;
+    padding: 0.25rem 0.7rem;
+    font-size: 0.8rem;
+}
+
+.unitChip strong {
+    font-weight: 800;
+}
+
+.tomFeito { background: #dcfce7; color: #166534; }
+.tomLiberado { background: #dbeafe; color: #1e40af; }
+.tomAtencao { background: #fef3c7; color: #92400e; }
+.tomNeutro { background: #f1f5f9; color: #475569; }
+
+.unitSaved {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #166534;
+}
+
+.unitActions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-left: auto;
+}
+
+.unitSelect {
+    min-height: 32px;
+    padding: 0 0.5rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+}
+
+.unitThumb {
+    display: inline-flex;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid #cbd5e1;
+}
+
+.unitThumb img {
+    width: 32px;
+    height: 32px;
+    object-fit: cover;
+    display: block;
+}
+
+.unitBtn {
+    min-height: 32px;
+    padding: 0 0.7rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: white;
+    color: #1e293b;
+    cursor: pointer;
+}
+
+.unitBtn:hover:not(:disabled) {
+    background: #f1f5f9;
+}
+
+.unitBtnDanger {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #991b1b;
+}
+
+.unitBtnDanger:hover:not(:disabled) {
+    background: #fee2e2;
+}
+
+.unitAdd label {
+    display: block;
+    font-weight: 700;
+    margin-bottom: 0.4rem;
+}
+
+.unitAddRow {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.unitAddRow .formInput {
+    min-height: 44px;
 }
 
 @media (max-width: 640px) {
+    .coordInputs {
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .unitActions {
+        margin-left: 0;
+        width: 100%;
+    }
+
+    .modalActions {
+        flex-wrap: wrap;
+    }
+
+    .deleteImovelBtn {
+        width: 100%;
+        justify-content: center;
+    }
+
     .header h1 {
         font-size: 1.45rem;
     }
