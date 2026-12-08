@@ -76,6 +76,15 @@ export async function GET(req: NextRequest) {
         imoveisLog.forEach(i => inscimobDoId.set(i.inscimob, i.inscimob));
         complementosLog.forEach(c => inscimobDoId.set(c.id, c.inscimob));
         agendamentosLog.forEach(a => inscimobDoId.set(a.protocolo, a.inscimobVinculo!));
+        // Complemento removido não está mais na base: usa o imóvel e o número gravados no próprio log
+        const complementoMap = new Map(complementosLog.map(c => [c.id, c.numeroPredial]));
+        logs.forEach(l => {
+            const d = l.details as any;
+            if (l.resource !== "complemento" || !l.resourceId || inscimobDoId.has(l.resourceId) || !d?.inscimob) return;
+            inscimobDoId.set(l.resourceId, String(d.inscimob));
+            const num = d.before?.numeroPredial ?? d.after?.numeroPredial;
+            if (num) complementoMap.set(l.resourceId, String(num));
+        });
         const dadosImoveis = inscimobDoId.size > 0
             ? await prisma.imovel.findMany({
                 where: { inscimob: { in: Array.from(new Set(inscimobDoId.values())) } },
@@ -83,7 +92,6 @@ export async function GET(req: NextRequest) {
             })
             : [];
         const imovelMap = new Map(dadosImoveis.map(i => [i.inscimob, i]));
-        const complementoMap = new Map(complementosLog.map(c => [c.id, c.numeroPredial]));
 
         const logsComImovel = logs.map(log => {
             const insc = log.resourceId ? inscimobDoId.get(log.resourceId) : undefined;

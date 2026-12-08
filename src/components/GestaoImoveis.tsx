@@ -66,6 +66,10 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
     // Imóveis cadastrados pelo usuário logado (o Painel Prefeitura administra os seus)
     const [meusCadastros, setMeusCadastros] = useState<Set<string>>(new Set());
     const [somenteMeus, setSomenteMeus] = useState(false);
+    // Complementos incluídos pelo usuário logado (pode removê-los se foi engano)
+    const [meusComplementos, setMeusComplementos] = useState<Set<string>>(new Set());
+    const [novoComplemento, setNovoComplemento] = useState('');
+    const [salvandoComp, setSalvandoComp] = useState(false);
 
     async function fetchImoveis() {
         try {
@@ -80,6 +84,7 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
 
             setImoveis(dataImoveis.imoveis || []);
             setMeusCadastros(new Set(dataImoveis.meusCadastros || []));
+            setMeusComplementos(new Set(dataImoveis.meusComplementos || []));
             setBairros(dataBairros.bairros || []);
         } catch (e: any) {
             toast.error(e?.message || "Erro ao carregar os imóveis.");
@@ -305,6 +310,64 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
             toast.error(e.message || "Erro ao atualizar.");
         } finally {
             setSaving(false);
+        }
+    };
+
+    // Mantém o imóvel aberto e a lista em sincronia depois de incluir/remover complemento
+    const aplicarComplementos = (inscimob: string, complementos: any[]) => {
+        setSelectedImovel((prev: any) => prev && prev.inscimob === inscimob ? { ...prev, complementos } : prev);
+        setImoveis(prev => prev.map(i => i.inscimob === inscimob ? { ...i, complementos } : i));
+    };
+
+    // Campo de novo complemento começa vazio a cada imóvel aberto
+    useEffect(() => { setNovoComplemento(''); }, [selectedImovel?.inscimob]);
+
+    const handleAddComplemento = async () => {
+        if (!selectedImovel) return;
+        const numeroPredial = novoComplemento.trim();
+        if (!numeroPredial) {
+            toast.error("Informe o número do complemento.");
+            return;
+        }
+        setSalvandoComp(true);
+        try {
+            const res = await fetch(`/api/admin/imoveis/${encodeURIComponent(selectedImovel.inscimob)}/complementos`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ numeroPredial })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || "Erro ao incluir complemento.");
+            const lista = [...(selectedImovel.complementos || []), data.complemento]
+                .sort((a: any, b: any) => String(a.unidade).localeCompare(String(b.unidade)));
+            aplicarComplementos(selectedImovel.inscimob, lista);
+            setMeusComplementos(prev => new Set(prev).add(data.complemento.id));
+            setNovoComplemento('');
+            toast.success(`Complemento ${numeroPredial} incluído.`);
+        } catch (e: any) {
+            toast.error(e.message || "Erro ao incluir complemento.");
+        } finally {
+            setSalvandoComp(false);
+        }
+    };
+
+    const podeRemoverComp = (c: any) =>
+        (isAdmin || meusComplementos.has(c.id)) && c.status === 'NAO_INICIADO' && !c.liberadoInstalacao && !temFotosReais(c.fotos);
+
+    const handleRemoveComplemento = async (c: any) => {
+        if (!selectedImovel) return;
+        if (!window.confirm(`Remover o complemento ${c.numeroPredial} do imóvel Nº ${selectedImovel.numeroAInstalar}? A remoção fica registrada na auditoria.`)) return;
+        setSalvandoComp(true);
+        try {
+            const res = await fetch(`/api/admin/imoveis/${encodeURIComponent(selectedImovel.inscimob)}/complementos/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || "Erro ao remover complemento.");
+            aplicarComplementos(selectedImovel.inscimob, (selectedImovel.complementos || []).filter((x: any) => x.id !== c.id));
+            toast.success(`Complemento ${c.numeroPredial} removido.`);
+        } catch (e: any) {
+            toast.error(e.message || "Erro ao remover complemento.");
+        } finally {
+            setSalvandoComp(false);
         }
     };
 
@@ -838,6 +901,16 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
                                                         <option value="PENDENTE">Pendente</option>
                                                         <option value="CONCLUIDO">Concluído</option>
                                                     </select>
+                                                    {podeRemoverComp(c) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemoveComplemento(c)}
+                                                            disabled={salvandoComp}
+                                                            style={{ padding: '2px 6px', fontSize: '9px', backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+                                                        >
+                                                            Remover unidade
+                                                        </button>
+                                                    )}
                                                     {foto ? (
                                                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
                                                             <img src={foto} onClick={() => window.open(foto, '_blank')} style={{ width: '45px', height: '45px', objectFit: 'cover', borderRadius: '4px', cursor: 'zoom-in', border: '1px solid #cbd5e1' }} title="Clique para ver tamanho real" alt="foto comp" />
@@ -877,6 +950,62 @@ export default function GestaoImoveis({ mostrarInstaladores = false, modo = 'adm
                                     </div>
                                 </div>
                             )}
+
+                            {!isAdmin && selectedImovel.complementos?.length > 0 && (
+                                <div className={styles.modalComplementSection}>
+                                    <label>Complementos ({selectedImovel.complementos.length})</label>
+                                    <div className={styles.compactCompList}>
+                                        {selectedImovel.complementos.map((c: any) => {
+                                            let statusClass = styles.compBlocked;
+                                            if (c.status === 'CONCLUIDO') statusClass = styles.compDone;
+                                            else if (c.liberadoInstalacao) statusClass = styles.compReleased;
+                                            return (
+                                                <div key={c.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                                                    <div className={`${styles.compIndicator} ${statusClass}`} title={`${c.numeroPredial} - ${statusLabel(c.status)}`} style={{ margin: 0 }}>
+                                                        {c.numeroPredial}
+                                                    </div>
+                                                    {podeRemoverComp(c) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemoveComplemento(c)}
+                                                            disabled={salvandoComp}
+                                                            aria-label={`Remover complemento ${c.numeroPredial}`}
+                                                            style={{ padding: '2px 6px', fontSize: '10px', backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}
+                                                        >
+                                                            Remover
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className={styles.formGroup}>
+                                <label htmlFor="novo-complemento">Incluir complemento</label>
+                                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                    <input
+                                        id="novo-complemento"
+                                        type="text"
+                                        className={styles.formInput}
+                                        value={novoComplemento}
+                                        maxLength={30}
+                                        placeholder="Ex.: CS1, AP 101, Fundos"
+                                        onChange={e => setNovoComplemento(e.target.value)}
+                                        onKeyDown={e => {
+                                            // Enter inclui o complemento em vez de salvar o imóvel
+                                            if (e.key === 'Enter') { e.preventDefault(); handleAddComplemento(); }
+                                        }}
+                                    />
+                                    <button type="button" onClick={handleAddComplemento} className={styles.saveBtn} disabled={salvandoComp || !novoComplemento.trim()} style={{ whiteSpace: 'nowrap' }}>
+                                        {salvandoComp ? <Loader2 size={16} className="spin" /> : <Plus size={16} />} Incluir
+                                    </button>
+                                </div>
+                                <small style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                                    A unidade é incluída na hora, como não iniciada, e aparece para os instaladores.
+                                </small>
+                            </div>
 
                             {isAdmin && (
                             <div className={styles.formGroup}>

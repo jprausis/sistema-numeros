@@ -14,6 +14,8 @@ const ACTION_LABELS: Record<string, string> = {
     DELETE_IMOVEL: 'Imóvel excluído',
     UPDATE_IMOVEL_LOTE: 'Instalação registrada',
     UPDATE_COMPLEMENTO: 'Complemento atualizado',
+    CREATE_COMPLEMENTO: 'Complemento incluído',
+    DELETE_COMPLEMENTO: 'Complemento removido',
     RELEASE_COMPLEMENTO: 'Complemento liberado',
     BLOCK_COMPLEMENTO: 'Complemento bloqueado',
     UPDATE_AGENDAMENTO: 'Agendamento editado',

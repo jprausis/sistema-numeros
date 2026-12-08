@@ -74,7 +74,7 @@ export async function GET() {
     if (response) return response;
 
     try {
-        const [imoveis, cadastros] = await Promise.all([
+        const [imoveis, cadastros, complementosIncluidos] = await Promise.all([
             prisma.imovel.findMany({
                 include: {
                     bairro: { select: { nome: true } },
@@ -85,10 +85,16 @@ export async function GET() {
             prisma.auditLog.findMany({
                 where: { action: "CREATE_IMOVEL", resource: "imovel", userId: user.id },
                 select: { resourceId: true }
+            }),
+            // Complementos incluídos por este usuário: pode removê-los enquanto não forem trabalhados
+            prisma.auditLog.findMany({
+                where: { action: "CREATE_COMPLEMENTO", resource: "complemento", userId: user.id },
+                select: { resourceId: true }
             })
         ]);
         const meusCadastros = cadastros.map(c => c.resourceId).filter(Boolean);
-        return NextResponse.json({ imoveis, meusCadastros });
+        const meusComplementos = complementosIncluidos.map(c => c.resourceId).filter(Boolean);
+        return NextResponse.json({ imoveis, meusCadastros, meusComplementos });
     } catch (error) {
         console.error("Erro ao listar imóveis para administração:", error);
         return NextResponse.json({ error: "Erro interno" }, { status: 500 });
